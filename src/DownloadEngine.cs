@@ -14,12 +14,14 @@ namespace KiDownloader
 {
     public class DownloadEngine : IDisposable
     {
-        public const string AppVersion = "1.0.10";
+        public const string AppVersion = "1.0.13";
         private readonly string _dataDir;
         private readonly string _statePath;
         private readonly object _stateLock = new object();
         private readonly object _fileIoLock = new object();
         private readonly Dictionary<string, CancellationTokenSource> _activeTokens = new Dictionary<string, CancellationTokenSource>();
+        private readonly Dictionary<string, long> _itemRunGen = new Dictionary<string, long>();
+        private long _nextRunGen = 0;
         private readonly Dictionary<string, HashSet<HttpWebRequest>> _activeRequests = new Dictionary<string, HashSet<HttpWebRequest>>();
         private readonly Dictionary<string, HashSet<IDisposable>> _activeStreams = new Dictionary<string, HashSet<IDisposable>>();
         private readonly Dictionary<string, TokenBucketLimiter> _itemLimiters = new Dictionary<string, TokenBucketLimiter>();
@@ -381,6 +383,8 @@ namespace KiDownloader
             List<IDisposable> streams = null;
             lock (_stateLock)
             {
+                _nextRunGen++;
+                _itemRunGen[id] = _nextRunGen;
                 if (_activeTokens.TryGetValue(id, out cts)) _activeTokens.Remove(id);
                 HashSet<HttpWebRequest> rset;
                 if (_activeRequests.TryGetValue(id, out rset))
@@ -395,15 +399,45 @@ namespace KiDownloader
                     _activeStreams.Remove(id);
                 }
             }
-            if (cts != null) { try { cts.Cancel(); } catch { } }
-            if (streams != null)
-            {
-                foreach (var s in streams) { try { s.Dispose(); } catch { } }
-            }
             if (reqs != null)
             {
                 foreach (var r in reqs) { try { r.Abort(); } catch { } }
             }
+            if (streams != null)
+            {
+                foreach (var s in streams) { try { s.Dispose(); } catch { } }
+            }
+            if (cts != null) { try { cts.Cancel(); } catch { } }
+        }
+
+        private bool IsRunActive(string id, long runGen, CancellationToken ct)
+        {
+            if (ct.IsCancellationRequested) return false;
+            lock (_stateLock)
+            {
+                long cur;
+                if (!_itemRunGen.TryGetValue(id, out cur) || cur != runGen) return false;
+                var item = Downloads.FirstOrDefault(x => x.Id == id);
+                if (item == null || item.Status == DownloadStatus.Paused || item.Status == DownloadStatus.Error || item.Status == DownloadStatus.Completed)
+                    return false;
+            }
+            return true;
+        }
+
+        private static async Task<int> ReadStreamWithCancelAsync(Stream stream, byte[] buffer, int offset, int count, CancellationToken ct)
+        {
+            Task<int> readTask = stream.ReadAsync(buffer, offset, count, ct);
+            if (readTask.IsCompleted) return await readTask.ConfigureAwait(false);
+            TaskCompletionSource<bool> cancelTcs = new TaskCompletionSource<bool>();
+            using (ct.Register(delegate { cancelTcs.TrySetResult(true); }))
+            {
+                Task finished = await Task.WhenAny(readTask, cancelTcs.Task).ConfigureAwait(false);
+                if (finished != readTask || ct.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException(ct);
+                }
+            }
+            return await readTask.ConfigureAwait(false);
         }
 
         private HttpWebRequest CreateRequest(string url, string method, string referer, string cookies, string userAgent)
@@ -474,7 +508,9 @@ namespace KiDownloader
             List<string> mirrors,
             string referer,
             string cookies,
-            DateTime? scheduledFor)
+            DateTime? scheduledFor,
+            bool sequentialOnly = false,
+            bool autoResumeWhenIdle = false)
         {
             DownloadItem item = new DownloadItem
             {
@@ -482,6 +518,8 @@ namespace KiDownloader
                 FileName = string.IsNullOrWhiteSpace(customFileName) ? SanitizeFileName(ExtractNameFromUrl(url)) : SanitizeFileName(customFileName),
                 MaxConnections = Math.Max(1, Math.Min(32, connections > 0 ? connections : Settings.DefaultConnections)),
                 IranResilientMode = iranResilient,
+                SequentialOnly = sequentialOnly,
+                AutoResumeWhenIdle = autoResumeWhenIdle,
                 Referer = referer ?? "",
                 Cookies = cookies ?? "",
                 UserAgent = Settings.UserAgent,
@@ -853,33 +891,61 @@ namespace KiDownloader
         {
             if (!_queueRunning) return;
 
-            List<DownloadItem> toStart = new List<DownloadItem>();
+            List<Tuple<DownloadItem, long, CancellationToken>> toLaunch = new List<Tuple<DownloadItem, long, CancellationToken>>();
             lock (_stateLock)
             {
                 int runningCount = Downloads.Count(x => x.Status == DownloadStatus.Downloading || x.Status == DownloadStatus.Probing || x.Status == DownloadStatus.Merging);
+                bool anySequentialRunning = Downloads.Any(x => (x.Status == DownloadStatus.Downloading || x.Status == DownloadStatus.Probing || x.Status == DownloadStatus.Merging) && x.SequentialOnly);
+                if (anySequentialRunning) return;
+
+                if (runningCount == 0 && !Downloads.Any(x => x.Status == DownloadStatus.Queued))
+                {
+                    var deferred = Downloads.Where(x => x.Status == DownloadStatus.Paused && x.AutoResumeWhenIdle).Reverse().ToList();
+                    foreach (var defItem in deferred)
+                    {
+                        defItem.AutoResumeWhenIdle = false;
+                        defItem.Status = DownloadStatus.Queued;
+                        defItem.StatusDetail = "Queued (auto-started)";
+                    }
+                }
+
                 int slots = Math.Max(1, Settings.MaxConcurrentDownloads) - runningCount;
                 if (slots <= 0) return;
 
-                foreach (var d in Downloads.Where(x => x.Status == DownloadStatus.Queued).Take(slots))
+                var fifoQueued = Downloads.Where(x => x.Status == DownloadStatus.Queued).Reverse().ToList();
+                foreach (var d in fifoQueued)
                 {
+                    if (slots <= 0) break;
+                    if (d.SequentialOnly)
+                    {
+                        if (runningCount > 0 || toLaunch.Count > 0) break;
+                        slots = 1;
+                    }
+
                     d.Status = DownloadStatus.Probing;
                     d.StatusDetail = "Probing server...";
+                    CancellationTokenSource oldCts;
+                    if (_activeTokens.TryGetValue(d.Id, out oldCts))
+                    {
+                        try { oldCts.Cancel(); } catch { }
+                    }
                     var cts = new CancellationTokenSource();
                     _activeTokens[d.Id] = cts;
+                    long runGen = ++_nextRunGen;
+                    _itemRunGen[d.Id] = runGen;
                     if (!_itemLimiters.ContainsKey(d.Id)) _itemLimiters[d.Id] = new TokenBucketLimiter(d.SpeedLimitKBps);
-                    toStart.Add(d);
+                    toLaunch.Add(Tuple.Create(d, runGen, cts.Token));
+                    slots--;
+                    if (d.SequentialOnly) break;
                 }
             }
 
-            foreach (var item in toStart)
+            foreach (var entry in toLaunch)
             {
-                CancellationToken ct;
-                lock (_stateLock)
-                {
-                    if (!_activeTokens.ContainsKey(item.Id)) continue;
-                    ct = _activeTokens[item.Id].Token;
-                }
-                Task.Run(delegate { ExecuteDownloadAsync(item, ct); });
+                var item = entry.Item1;
+                long runGen = entry.Item2;
+                CancellationToken ct = entry.Item3;
+                Task.Run(delegate { ExecuteDownloadAsync(item, runGen, ct); });
             }
         }
 
@@ -892,10 +958,12 @@ namespace KiDownloader
             return item.Url;
         }
 
-        private async Task ExecuteDownloadAsync(DownloadItem item, CancellationToken ct)
+        private async Task ExecuteDownloadAsync(DownloadItem item, long runGen, CancellationToken ct)
         {
             try
             {
+                if (!IsRunActive(item.Id, runGen, ct)) return;
+
                 // Optional DoH warmup
                 if (Settings.Doh != null && Settings.Doh.Enabled)
                 {
@@ -907,25 +975,27 @@ namespace KiDownloader
                     catch { }
                 }
 
+                if (!IsRunActive(item.Id, runGen, ct)) return;
+
                 // Probe only if we don't already have segments & size from a prior paused run
                 if (item.Segments.Count == 0 || item.TotalBytes <= 0)
                 {
                     ProbeResult probe = await ProbeUrlAsync(GetActiveUrl(item), item.Referer, item.Cookies, item.UserAgent, ct, item.Id).ConfigureAwait(false);
-                    if (ct.IsCancellationRequested) return;
+                    if (!IsRunActive(item.Id, runGen, ct)) return;
 
                     // Try mirror fallback if primary probe failed
                     if (!probe.Success && item.MirrorUrls.Count > 0)
                     {
                         for (int m = 0; m < item.MirrorUrls.Count; m++)
                         {
-                            if (ct.IsCancellationRequested) return;
+                            if (!IsRunActive(item.Id, runGen, ct)) return;
                             item.ActiveMirrorIndex = m;
                             probe = await ProbeUrlAsync(GetActiveUrl(item), item.Referer, item.Cookies, item.UserAgent, ct, item.Id).ConfigureAwait(false);
                             if (probe.Success) break;
                         }
                     }
 
-                    if (ct.IsCancellationRequested) return;
+                    if (!IsRunActive(item.Id, runGen, ct)) return;
                     if (!probe.Success)
                     {
                         FailItem(item, probe.Error ?? "Failed to connect to server.");
@@ -934,7 +1004,9 @@ namespace KiDownloader
 
                     lock (_stateLock)
                     {
-                        if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused) return;
+                        long cur;
+                        if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused ||
+                            !_itemRunGen.TryGetValue(item.Id, out cur) || cur != runGen) return;
                         if (!string.IsNullOrEmpty(probe.EffectiveReferer) && string.IsNullOrEmpty(item.Referer))
                         {
                             item.Referer = probe.EffectiveReferer;
@@ -986,6 +1058,8 @@ namespace KiDownloader
                     }
                 }
 
+                if (!IsRunActive(item.Id, runGen, ct)) return;
+
                 // Ensure temp file exists and is pre-sized when total size known
                 using (FileStream fs = new FileStream(item.TempFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite))
                 {
@@ -997,7 +1071,9 @@ namespace KiDownloader
 
                 lock (_stateLock)
                 {
-                    if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused) return;
+                    long cur;
+                    if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused ||
+                        !_itemRunGen.TryGetValue(item.Id, out cur) || cur != runGen) return;
                     item.Status = DownloadStatus.Downloading;
                     item.StatusDetail = item.SupportsRange
                         ? string.Format("Streaming ({0} connections)", item.Segments.Count)
@@ -1007,14 +1083,14 @@ namespace KiDownloader
 
                 if (!item.SupportsRange)
                 {
-                    await DownloadSingleStreamAsync(item, item.Segments[0], ct).ConfigureAwait(false);
+                    await DownloadSingleStreamAsync(item, item.Segments[0], runGen, ct).ConfigureAwait(false);
                 }
                 else
                 {
-                    await RunParallelSegmentedAsync(item, ct).ConfigureAwait(false);
+                    await RunParallelSegmentedAsync(item, runGen, ct).ConfigureAwait(false);
                 }
 
-                if (ct.IsCancellationRequested) return;
+                if (!IsRunActive(item.Id, runGen, ct)) return;
 
                 // Verify completion
                 bool allDone;
@@ -1065,7 +1141,7 @@ namespace KiDownloader
             }
             catch (Exception ex)
             {
-                if (!ct.IsCancellationRequested)
+                if (IsRunActive(item.Id, runGen, ct))
                 {
                     if (ex.Message != null && ex.Message.Contains("Connection interrupted"))
                     {
@@ -1088,7 +1164,7 @@ namespace KiDownloader
             }
         }
 
-        private async Task RunParallelSegmentedAsync(DownloadItem item, CancellationToken ct)
+        private async Task RunParallelSegmentedAsync(DownloadItem item, long runGen, CancellationToken ct)
         {
             List<Task> workers = new List<Task>();
             List<SegmentState> initial;
@@ -1100,19 +1176,19 @@ namespace KiDownloader
             foreach (var seg in initial)
             {
                 var captured = seg;
-                workers.Add(Task.Run(delegate { return SegmentWorkerLoopAsync(item, captured, ct); }, ct));
+                workers.Add(Task.Run(delegate { return SegmentWorkerLoopAsync(item, captured, runGen, ct); }, ct));
             }
 
             await Task.WhenAll(workers).ConfigureAwait(false);
         }
 
-        private async Task SegmentWorkerLoopAsync(DownloadItem item, SegmentState seg, CancellationToken ct)
+        private async Task SegmentWorkerLoopAsync(DownloadItem item, SegmentState seg, long runGen, CancellationToken ct)
         {
             SegmentState currentSeg = seg;
-            while (!ct.IsCancellationRequested)
+            while (IsRunActive(item.Id, runGen, ct))
             {
-                await DownloadSegmentWithIranResilienceAsync(item, currentSeg, ct).ConfigureAwait(false);
-                if (ct.IsCancellationRequested) return;
+                await DownloadSegmentWithIranResilienceAsync(item, currentSeg, runGen, ct).ConfigureAwait(false);
+                if (!IsRunActive(item.Id, runGen, ct)) return;
 
                 if (currentSeg.Status == SegmentStatus.Error) return;
 
@@ -1158,18 +1234,21 @@ namespace KiDownloader
             }
         }
 
-        private async Task DownloadSegmentWithIranResilienceAsync(DownloadItem item, SegmentState seg, CancellationToken ct)
+        private async Task DownloadSegmentWithIranResilienceAsync(DownloadItem item, SegmentState seg, long runGen, CancellationToken ct)
         {
             int maxRetries = item.IranResilientMode ? Math.Max(10, Settings.MaxRetriesPerSegment) : 5;
             byte[] buffer = new byte[65536]; // 64KB chunk buffer
             TokenBucketLimiter itemLimiter = _itemLimiters.ContainsKey(item.Id) ? _itemLimiters[item.Id] : null;
 
-            while (!ct.IsCancellationRequested)
+            while (IsRunActive(item.Id, runGen, ct))
             {
                 long startPos;
                 long endPos;
                 lock (_stateLock)
                 {
+                    long cur;
+                    if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused ||
+                        !_itemRunGen.TryGetValue(item.Id, out cur) || cur != runGen) return;
                     startPos = seg.CurrentByte;
                     endPos = seg.EndByte;
                     if (startPos > endPos)
@@ -1188,7 +1267,7 @@ namespace KiDownloader
                 CancellationTokenSource stallCts = null;
                 try
                 {
-                    if (ct.IsCancellationRequested) return;
+                    if (!IsRunActive(item.Id, runGen, ct)) return;
                     string activeUrl = GetActiveUrl(item);
                     req = CreateRequest(activeUrl, "GET", item.Referer, item.Cookies, item.UserAgent);
                     req.Timeout = 15000;
@@ -1196,19 +1275,24 @@ namespace KiDownloader
                     req.AddRange(startPos, endPos);
 
                     RegisterActiveRequest(item.Id, req);
+                    if (!IsRunActive(item.Id, runGen, ct))
+                    {
+                        try { req.Abort(); } catch { }
+                        return;
+                    }
                     stallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     using (ct.Register(delegate
                     {
+                        try { if (req != null) req.Abort(); } catch { }
                         try { if (stream != null) stream.Dispose(); } catch { }
                         try { if (resp != null) resp.Close(); } catch { }
-                        try { if (req != null) req.Abort(); } catch { }
                     }))
                     {
                         resp = (HttpWebResponse)await req.GetResponseAsync().ConfigureAwait(false);
                         RegisterActiveStream(item.Id, resp);
                         stream = resp.GetResponseStream();
                         RegisterActiveStream(item.Id, stream);
-                        if (ct.IsCancellationRequested) return;
+                        if (!IsRunActive(item.Id, runGen, ct)) return;
 
                         // Check if server ignored Range on a non-zero offset
                         if (startPos > 0 && resp.StatusCode == HttpStatusCode.OK)
@@ -1269,20 +1353,22 @@ namespace KiDownloader
                                 }
 
                                 int toRead = (int)Math.Min(buffer.Length, remaining);
-                                int read = await stream.ReadAsync(buffer, 0, toRead, stallCts.Token).ConfigureAwait(false);
-                                if (ct.IsCancellationRequested || stallCts.IsCancellationRequested) return;
+                                int read = await ReadStreamWithCancelAsync(stream, buffer, 0, toRead, stallCts.Token).ConfigureAwait(false);
+                                if (!IsRunActive(item.Id, runGen, ct) || stallCts.IsCancellationRequested) return;
                                 if (read <= 0) break;
 
                                 if (Settings.GlobalSpeedLimitKBps > 0)
                                     await _globalLimiter.ConsumeAsync(read, stallCts.Token).ConfigureAwait(false);
                                 if (itemLimiter != null && item.SpeedLimitKBps > 0)
                                     await itemLimiter.ConsumeAsync(read, stallCts.Token).ConfigureAwait(false);
-                                if (ct.IsCancellationRequested) return;
+                                if (!IsRunActive(item.Id, runGen, ct)) return;
 
                                 long writePos;
                                 lock (_stateLock)
                                 {
-                                    if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused) return;
+                                    long cur;
+                                    if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused ||
+                                        !_itemRunGen.TryGetValue(item.Id, out cur) || cur != runGen) return;
                                     long maxAllowed = seg.EndByte - seg.CurrentByte + 1;
                                     if (maxAllowed <= 0)
                                     {
@@ -1346,7 +1432,7 @@ namespace KiDownloader
                 }
                 catch (Exception ex)
                 {
-                    if (ct.IsCancellationRequested) return;
+                    if (!IsRunActive(item.Id, runGen, ct)) return;
 
                     WebException wex = ex as WebException;
                     HttpWebResponse errResp = wex != null ? (wex.Response as HttpWebResponse) : null;
@@ -1429,13 +1515,13 @@ namespace KiDownloader
             }
         }
 
-        private async Task DownloadSingleStreamAsync(DownloadItem item, SegmentState seg, CancellationToken ct)
+        private async Task DownloadSingleStreamAsync(DownloadItem item, SegmentState seg, long runGen, CancellationToken ct)
         {
             byte[] buffer = new byte[65536];
             TokenBucketLimiter itemLimiter = _itemLimiters.ContainsKey(item.Id) ? _itemLimiters[item.Id] : null;
             int retries = 0;
 
-            while (!ct.IsCancellationRequested)
+            while (IsRunActive(item.Id, runGen, ct))
             {
                 int singleDelayMs = 0;
                 HttpWebRequest req = null;
@@ -1445,7 +1531,9 @@ namespace KiDownloader
                 {
                     lock (_stateLock)
                     {
-                        if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused) return;
+                        long cur;
+                        if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused ||
+                            !_itemRunGen.TryGetValue(item.Id, out cur) || cur != runGen) return;
                         seg.CurrentByte = 0;
                         seg.Status = SegmentStatus.Connecting;
                     }
@@ -1453,42 +1541,52 @@ namespace KiDownloader
                     req = CreateRequest(GetActiveUrl(item), "GET", item.Referer, item.Cookies, item.UserAgent);
                     req.Timeout = 20000;
                     RegisterActiveRequest(item.Id, req);
+                    if (!IsRunActive(item.Id, runGen, ct))
+                    {
+                        try { req.Abort(); } catch { }
+                        return;
+                    }
                     using (ct.Register(delegate
                     {
+                        try { if (req != null) req.Abort(); } catch { }
                         try { if (stream != null) stream.Dispose(); } catch { }
                         try { if (resp != null) resp.Close(); } catch { }
-                        try { if (req != null) req.Abort(); } catch { }
                     }))
                     {
                         resp = (HttpWebResponse)await req.GetResponseAsync().ConfigureAwait(false);
                         RegisterActiveStream(item.Id, resp);
                         stream = resp.GetResponseStream();
                         RegisterActiveStream(item.Id, stream);
+                        if (!IsRunActive(item.Id, runGen, ct)) return;
                         using (FileStream fs = new FileStream(item.TempFilePath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
                         {
                             lock (_stateLock)
                             {
-                                if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused) return;
+                                long cur;
+                                if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused ||
+                                    !_itemRunGen.TryGetValue(item.Id, out cur) || cur != runGen) return;
                                 seg.Status = SegmentStatus.Streaming;
                             }
                             long bytesTick = 0;
                             DateTime lastCheck = DateTime.UtcNow;
 
                             int read;
-                            while (!ct.IsCancellationRequested && (read = await stream.ReadAsync(buffer, 0, buffer.Length, ct).ConfigureAwait(false)) > 0)
+                            while (IsRunActive(item.Id, runGen, ct) && (read = await ReadStreamWithCancelAsync(stream, buffer, 0, buffer.Length, ct).ConfigureAwait(false)) > 0)
                             {
-                                if (ct.IsCancellationRequested) return;
+                                if (!IsRunActive(item.Id, runGen, ct)) return;
                                 if (Settings.GlobalSpeedLimitKBps > 0)
                                     await _globalLimiter.ConsumeAsync(read, ct).ConfigureAwait(false);
                                 if (itemLimiter != null && item.SpeedLimitKBps > 0)
                                     await itemLimiter.ConsumeAsync(read, ct).ConfigureAwait(false);
-                                if (ct.IsCancellationRequested) return;
+                                if (!IsRunActive(item.Id, runGen, ct)) return;
 
                                 fs.Write(buffer, 0, read);
                                 bytesTick += read;
                                 lock (_stateLock)
                                 {
-                                    if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused) return;
+                                    long cur;
+                                    if (ct.IsCancellationRequested || item.Status == DownloadStatus.Paused ||
+                                        !_itemRunGen.TryGetValue(item.Id, out cur) || cur != runGen) return;
                                     seg.CurrentByte += read;
                                     double dt = (DateTime.UtcNow - lastCheck).TotalSeconds;
                                     if (dt >= 0.35)
@@ -1500,7 +1598,7 @@ namespace KiDownloader
                                 }
                             }
 
-                            if (ct.IsCancellationRequested) return;
+                            if (!IsRunActive(item.Id, runGen, ct)) return;
                             lock (_stateLock)
                             {
                                 seg.Status = SegmentStatus.Done;
@@ -1512,7 +1610,7 @@ namespace KiDownloader
                 }
                 catch (Exception ex)
                 {
-                    if (ct.IsCancellationRequested) return;
+                    if (!IsRunActive(item.Id, runGen, ct)) return;
                     retries++;
                     lock (_stateLock)
                     {

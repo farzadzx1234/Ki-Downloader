@@ -258,23 +258,58 @@
       <div class="sheet-body" id="inspectorBody"></div>
     </section>
 
-    <!-- Sheet 3: Batch Downloader -->
-    <section id="batchSheet" class="glass-sheet hidden" role="dialog" aria-modal="true">
+    <!-- Sheet 3: Bulk Link / Batch Downloader -->
+    <section id="batchSheet" class="glass-sheet sheet-wide hidden" role="dialog" aria-modal="true">
       <div class="sheet-grabber" data-dismiss-sheet="batchSheet"><span></span></div>
       <div class="sheet-header">
         <button class="sheet-text-btn pressable" data-close-sheet="batchSheet" data-i18n="cancel">انصراف</button>
-        <h3 class="sheet-title" data-i18n="batchTitle">دانلود دسته‌ای</h3>
+        <h3 class="sheet-title" data-i18n="batchTitle">دانلود گروهی (Bulk Links)</h3>
         <button id="batchStartBtn" class="sheet-primary-btn pressable" data-i18n="queueSelected">افزودن</button>
       </div>
       <div class="sheet-body">
         <div class="field-group">
-          <label class="field-label" data-i18n="batchPatternLabel">لینک‌ها یا الگوی بازه‌ای مثل [01-12]</label>
-          <textarea id="batchInput" class="ios-textarea ltr-text" rows="4" placeholder="https://dl.example.com/part-[01-10].rar"></textarea>
-          <div class="row-gap">
-            <button id="batchParseBtn" class="secondary-pill-btn pressable" data-i18n="parseLinks">استخراج لینک‌ها</button>
-            <span id="batchCountLabel" class="muted-label"></span>
+          <label class="field-label" data-i18n="batchPatternLabel">لینک‌ها را پیست کنید (هر خط یک لینک یا الگوی [01-12])</label>
+          <textarea id="batchInput" class="ios-textarea ltr-text" rows="4" placeholder="https://dl.example.com/episode-[01-10].mkv"></textarea>
+          <div class="batch-toolbar">
+            <div class="row-gap">
+              <button type="button" id="batchParseBtn" class="secondary-pill-btn pressable" data-i18n="parseLinks">استخراج لینک‌ها</button>
+              <button type="button" id="batchPasteBtn" class="secondary-pill-btn pressable" data-i18n="pasteClipboard">از کلیپ‌بورد</button>
+            </div>
+            <div class="row-gap">
+              <button type="button" id="batchSelectAllBtn" class="secondary-pill-btn pressable" data-i18n="selectAll">انتخاب همه</button>
+              <button type="button" id="batchUnselectAllBtn" class="secondary-pill-btn pressable" data-i18n="unselectAll">لغو همه</button>
+              <span id="batchCountLabel" class="muted-label"></span>
+            </div>
           </div>
         </div>
+
+        <div class="field-group">
+          <label class="field-label" data-i18n="batchModeLabel">نحوه شروع فایل‌های انتخاب‌شده</label>
+          <div class="settings-tabs" id="batchModePills">
+            <button type="button" class="s-tab batch-mode-pill pressable" data-bmode="parallel" data-i18n="batchParallel">هم‌زمان</button>
+            <button type="button" class="s-tab batch-mode-pill active pressable" data-bmode="sequential" data-i18n="batchSequential">یکی‌یکی (صف)</button>
+            <button type="button" class="s-tab batch-mode-pill pressable" data-bmode="paused" data-i18n="batchPaused">متوقف در صف</button>
+          </div>
+        </div>
+
+        <div class="batch-toggles">
+          <div class="ios-toggle-row">
+            <div>
+              <div class="toggle-title" data-i18n="batchKeepUnchecked">موارد تیک‌نخورده هم متوقف اضافه شوند</div>
+              <div class="toggle-sub" data-i18n="batchKeepUncheckedSub">فایل‌هایی که تیک ندارند فعلاً Pause می‌مانند</div>
+            </div>
+            <label class="ios-switch"><input type="checkbox" id="batchIncludeUnchecked" checked /><span class="ios-slider"></span></label>
+          </div>
+
+          <div class="ios-toggle-row">
+            <div>
+              <div class="toggle-title" data-i18n="batchAutoRest">شروع خودکار بقیه پس از اتمام</div>
+              <div class="toggle-sub" data-i18n="batchAutoRestSub">پس از اتمام فایل‌های تیک‌خورده، بقیه خودکار شروع شوند</div>
+            </div>
+            <label class="ios-switch"><input type="checkbox" id="batchAutoResumeRest" /><span class="ios-slider"></span></label>
+          </div>
+        </div>
+
         <div id="batchPreviewList" class="batch-preview"></div>
       </div>
     </section>

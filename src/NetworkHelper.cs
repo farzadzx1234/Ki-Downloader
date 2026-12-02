@@ -10,6 +10,9 @@ using System.Web.Script.Serialization;
 
 namespace KiDownloader
 {
+    /// <summary>
+    /// Thread-safe token bucket rate limiter supporting dynamic runtime rate updates.
+    /// </summary>
     public class TokenBucketLimiter
     {
         private readonly object _lock = new object();
@@ -70,6 +73,10 @@ namespace KiDownloader
         }
     }
 
+    /// <summary>
+    /// Lightweight local HTTP-CONNECT relay that tunnels TCP traffic through a SOCKS5 proxy
+    /// (e.g. v2rayN, Nekoray, Clash, Xray, Tor) so HttpWebRequest can use SOCKS5 natively with full TLS SNI.
+    /// </summary>
     public sealed class Socks5HttpRelay : IDisposable
     {
         private TcpListener _listener;
@@ -203,6 +210,7 @@ namespace KiDownloader
                     await upstream.ConnectAsync(sHost, sPort).ConfigureAwait(false);
                     NetworkStream upStream = upstream.GetStream();
 
+                    // SOCKS5 handshake
                     bool hasAuth = !string.IsNullOrEmpty(sUser);
                     byte[] greeting = hasAuth ? new byte[] { 0x05, 0x02, 0x00, 0x02 } : new byte[] { 0x05, 0x01, 0x00 };
                     await upStream.WriteAsync(greeting, 0, greeting.Length, ct).ConfigureAwait(false);
@@ -228,12 +236,13 @@ namespace KiDownloader
                         if (authResp[1] != 0x00) throw new IOException("SOCKS5 username/password rejected.");
                     }
 
+                    // SOCKS5 CONNECT command using domain name (0x03) so remote proxy resolves DNS (anti-poisoning for Iran)
                     byte[] hostBytes = Encoding.ASCII.GetBytes(targetHost);
                     byte[] connReq = new byte[7 + hostBytes.Length];
                     connReq[0] = 0x05;
-                    connReq[1] = 0x01;
+                    connReq[1] = 0x01; // CONNECT
                     connReq[2] = 0x00;
-                    connReq[3] = 0x03;
+                    connReq[3] = 0x03; // DOMAINNAME
                     connReq[4] = (byte)hostBytes.Length;
                     Buffer.BlockCopy(hostBytes, 0, connReq, 5, hostBytes.Length);
                     connReq[5 + hostBytes.Length] = (byte)((targetPort >> 8) & 0xFF);
@@ -272,6 +281,7 @@ namespace KiDownloader
                     }
                     else
                     {
+                        // Rewrite absolute URI request to origin-form HTTP request
                         Uri uri = new Uri(target);
                         StringBuilder sb = new StringBuilder();
                         sb.Append(method).Append(" ").Append(uri.PathAndQuery).Append(" HTTP/1.1\r\n");
@@ -295,7 +305,10 @@ namespace KiDownloader
                     await Task.WhenAny(t1, t2).ConfigureAwait(false);
                 }
             }
-            catch { }
+            catch
+            {
+                // Cleanly close on tunnel drop
+            }
             finally
             {
                 if (upstream != null)
@@ -333,6 +346,7 @@ namespace KiDownloader
         {
             try
             {
+                // TLS 1.2 + TLS 1.3 (12288) on Windows 10/11
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
             }
             catch
@@ -425,7 +439,10 @@ namespace KiDownloader
                     }
                 }
             }
-            catch { }
+            catch
+            {
+                // Fallback gracefully to OS DNS
+            }
             return null;
         }
     }

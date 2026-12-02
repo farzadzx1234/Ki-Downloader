@@ -37,10 +37,21 @@
       mirrorsLabel: "لینک‌های جایگزین (هر خط یک لینک)",
       scheduleStart: "زمان‌بندی شروع",
       addPaused: "افزودن متوقف به صف",
-      batchTitle: "دانلود دسته‌ای",
+      batchTitle: "دانلود گروهی (Bulk Links)",
       queueSelected: "افزودن",
-      batchPatternLabel: "لینک‌ها یا الگوی بازه‌ای مثل [01-12]",
+      batchPatternLabel: "لینک‌ها را پیست کنید (هر خط یک لینک یا الگوی [01-12])",
       parseLinks: "استخراج لینک‌ها",
+      pasteClipboard: "از کلیپ‌بورد",
+      selectAll: "انتخاب همه",
+      unselectAll: "لغو همه",
+      batchModeLabel: "نحوه شروع فایل‌های انتخاب‌شده",
+      batchParallel: "هم‌زمان",
+      batchSequential: "یکی‌یکی (صف)",
+      batchPaused: "متوقف در صف",
+      batchKeepUnchecked: "موارد تیک‌نخورده هم متوقف اضافه شوند",
+      batchKeepUncheckedSub: "فایل‌هایی که تیک ندارند فعلاً به صورت Pause در لیست می‌مانند",
+      batchAutoRest: "شروع خودکار بقیه پس از اتمام",
+      batchAutoRestSub: "وقتی دانلودهای انتخاب‌شده تمام شدند، فایل‌های متوقف خودکار شروع شوند",
       settingsTitle: "تنظیمات",
       stabGeneral: "عمومی",
       stabNetwork: "پروکسی و شبکه",
@@ -130,10 +141,21 @@
       mirrorsLabel: "Mirror URLs (one per line)",
       scheduleStart: "Schedule Start",
       addPaused: "Add Paused",
-      batchTitle: "Batch Download",
+      batchTitle: "Bulk Links Queue",
       queueSelected: "Queue",
-      batchPatternLabel: "Paste links or range pattern like [01-12]",
+      batchPatternLabel: "Paste links (one per line or range pattern like [01-12])",
       parseLinks: "Extract Links",
+      pasteClipboard: "Paste Clipboard",
+      selectAll: "Select All",
+      unselectAll: "Unselect All",
+      batchModeLabel: "Start Mode for Selected Files",
+      batchParallel: "Parallel",
+      batchSequential: "One by One",
+      batchPaused: "Add Paused",
+      batchKeepUnchecked: "Keep unchecked items paused in list",
+      batchKeepUncheckedSub: "Unselected links are added as Paused so you can start them later",
+      batchAutoRest: "Auto-start paused items when selected finish",
+      batchAutoRestSub: "Once selected downloads complete, queued paused items begin automatically",
       settingsTitle: "Settings",
       stabGeneral: "General",
       stabNetwork: "Proxy & Network",
@@ -202,6 +224,7 @@
   let ndProbeTimer = null;
   let ndLastProbedUrl = "";
   let ndNameCustomized = false;
+  let batchMode = "sequential";
   const pendingRpc = new Map();
   let rpcCounter = 0;
 
@@ -442,7 +465,11 @@
       sheet.classList.add("hidden");
       if (!document.querySelector(".glass-sheet.open")) backdrop.classList.add("hidden");
     }, 260);
-    if (id === "inspectorSheet") inspectorId = null;
+    if (id === "inspectorSheet") {
+      inspectorId = null;
+      const body = document.getElementById("inspectorBody");
+      if (body) delete body.dataset.builtForId;
+    }
   }
 
   function setupSheetDrag() {
@@ -516,19 +543,34 @@
     const emptyEl = document.getElementById("emptyState");
     const items = getFilteredDownloads();
     if (items.length === 0) {
-      listEl.innerHTML = "";
+      if (listEl.children.length > 0) listEl.innerHTML = "";
       emptyEl.classList.remove("hidden");
       return;
     }
     emptyEl.classList.add("hidden");
     const existing = new Map();
-    Array.from(listEl.children).forEach((el) => existing.set(el.dataset.id, el));
-    const nodes = items.map((d) => {
-      const card = existing.get(d.Id) || createDownloadRow(d);
-      updateDownloadRow(card, d);
-      return card;
+    const currentOrder = [];
+    Array.from(listEl.children).forEach((el) => {
+      existing.set(el.dataset.id, el);
+      currentOrder.push(el.dataset.id);
     });
-    listEl.replaceChildren(...nodes);
+    const nextOrder = items.map((d) => d.Id);
+    const orderChanged = currentOrder.length !== nextOrder.length ||
+      currentOrder.some((id, idx) => id !== nextOrder[idx]);
+
+    if (orderChanged) {
+      const nodes = items.map((d) => {
+        const card = existing.get(d.Id) || createDownloadRow(d);
+        updateDownloadRow(card, d);
+        return card;
+      });
+      listEl.replaceChildren(...nodes);
+    } else {
+      items.forEach((d) => {
+        const card = existing.get(d.Id);
+        if (card) updateDownloadRow(card, d);
+      });
+    }
   }
 
   function createDownloadRow(d) {
@@ -605,9 +647,13 @@
   function updateDownloadRow(row, d) {
     row.classList.toggle("selected", selectedId === d.Id);
     const badge = row.querySelector(".dl-badge");
-    badge.className = "dl-badge " + (d.Status === 4 ? "done" : d.Status === 2 ? "active" : "");
-    badge.textContent = d.Status === 4 ? "✓" : ((d.FileName || "").split(".").pop().slice(0, 4).toUpperCase() || "FILE");
-    row.querySelector(".dl-name").textContent = d.FileName || d.Url;
+    const nextBadgeClass = "dl-badge " + (d.Status === 4 ? "done" : d.Status === 2 ? "active" : "");
+    if (badge.className !== nextBadgeClass) badge.className = nextBadgeClass;
+    const nextBadgeText = d.Status === 4 ? "✓" : ((d.FileName || "").split(".").pop().slice(0, 4).toUpperCase() || "FILE");
+    if (badge.textContent !== nextBadgeText) badge.textContent = nextBadgeText;
+    const nameEl = row.querySelector(".dl-name");
+    const nextName = d.FileName || d.Url;
+    if (nameEl.textContent !== nextName) nameEl.textContent = nextName;
 
     const pct = d.TotalBytes > 0 ? Math.min(100, (d.DownloadedBytes / d.TotalBytes) * 100) : (d.Status === 4 ? 100 : 0);
     const st = I18N[lang].statusLabels[d.Status] || d.StatusDetail || "";
@@ -621,8 +667,14 @@
       if (eta) parts.push(eta);
     } else if (d.Status === 5 && d.ErrorMessage) {
       parts.push(d.ErrorMessage);
+    } else if (d.Status === 3 && d.AutoResumeWhenIdle) {
+      parts.push(lang === "fa" ? "شروع خودکار پس از صف فعلی" : "Starts after current queue");
+    } else if (d.Status === 0 && d.SequentialOnly) {
+      parts.push(lang === "fa" ? "صف یکی‌یکی" : "Sequential");
     }
-    row.querySelector(".dl-sub").textContent = parts.join(" · ");
+    const subEl = row.querySelector(".dl-sub");
+    const nextSub = parts.join(" · ");
+    if (subEl.textContent !== nextSub) subEl.textContent = nextSub;
 
     const tBtn = row.querySelector('[data-act="toggle"]');
     const iconMode = d.Status === 4 ? "open" : (d.Status === 2 || d.Status === 1 || d.Status === 0 || d.Status === 7) ? "pause" : "play";
@@ -637,8 +689,10 @@
       }
     }
     const fill = row.querySelector(".progress-fill");
-    fill.style.width = pct.toFixed(2) + "%";
-    fill.className = "progress-fill " + (d.Status === 4 ? "done" : d.Status === 3 ? "paused" : d.Status === 5 ? "error" : "");
+    const nextW = pct.toFixed(2) + "%";
+    if (fill.style.width !== nextW) fill.style.width = nextW;
+    const nextFillClass = "progress-fill " + (d.Status === 4 ? "done" : d.Status === 3 ? "paused" : d.Status === 5 ? "error" : "");
+    if (fill.className !== nextFillClass) fill.className = nextFillClass;
   }
 
   function renderMiniMonitor() {
@@ -658,58 +712,131 @@
   }
 
   function renderInspector() {
+    const sheet = document.getElementById("inspectorSheet");
+    if (!inspectorId || !sheet || sheet.classList.contains("hidden")) return;
     const d = (appState.downloads || []).find((x) => x.Id === inspectorId);
     if (!d) return;
-    document.getElementById("inspTitle").textContent = d.FileName || "Inspector";
+
+    const titleEl = document.getElementById("inspTitle");
+    if (titleEl.textContent !== (d.FileName || "Inspector")) titleEl.textContent = d.FileName || "Inspector";
+
+    const isActive = (d.Status === 2 || d.Status === 1 || d.Status === 0 || d.Status === 7);
     const tBtn = document.getElementById("inspToggleBtn");
-    tBtn.textContent = d.Status === 2 ? (lang === "fa" ? "توقف" : "Pause") : (lang === "fa" ? "ادامه" : "Resume");
-    tBtn.onclick = () => sendHost(d.Status === 2 ? "pause" : "resume", { id: d.Id });
+    const nextLabel = isActive ? (lang === "fa" ? "توقف" : "Pause") : (lang === "fa" ? "ادامه" : "Resume");
+    if (tBtn.textContent !== nextLabel) tBtn.textContent = nextLabel;
+    tBtn.onclick = () => {
+      const cur = (appState.downloads || []).find((x) => x.Id === inspectorId);
+      if (!cur) return;
+      const curActive = (cur.Status === 2 || cur.Status === 1 || cur.Status === 0 || cur.Status === 7);
+      cur.Status = curActive ? 3 : 0;
+      if (curActive) { cur.SpeedBps = 0; cur.EtaSeconds = 0; }
+      renderInspector();
+      renderDownloadList();
+      renderMiniMonitor();
+      sendHost(curActive ? "pause" : "resume", { id: cur.Id });
+    };
 
-    const segs = (d.Segments || []).map((s) => {
-      const total = s.EndByte >= s.StartByte ? (s.EndByte - s.StartByte + 1) : 0;
-      const done = Math.max(0, s.CurrentByte - s.StartByte);
-      const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
-      return `
-        <div class="seg-cell">
-          <div class="seg-cell-top"><span>#${s.Index + 1} ${I18N[lang].segLabels[s.Status] || ""}</span><span>${pct.toFixed(0)}%</span></div>
-          <div class="progress-track"><div class="progress-fill ${s.Status === 6 ? "done" : ""}" style="width:${pct.toFixed(1)}%"></div></div>
-          <div class="muted-label" style="margin-top:4px;">${formatSpeed(s.SpeedBps)}</div>
+    const body = document.getElementById("inspectorBody");
+    if (body.dataset.builtForId !== d.Id) {
+      body.dataset.builtForId = d.Id;
+      body.innerHTML = `
+        <div class="info-pill" style="flex-direction:column;gap:4px;">
+          <div style="display:flex;justify-content:space-between;">
+            <strong id="inspBytesStat"></strong>
+            <span id="inspSpeedStat"></span>
+          </div>
+          <div id="inspUrlStat" class="muted-label ltr-text" style="word-break:break-all;"></div>
         </div>
+        <div class="row-gap">
+          <input id="inspRefreshUrl" type="url" class="ios-input ltr-text" value="${escapeHtml(d.Url)}" />
+          <button id="inspRefreshBtn" class="secondary-pill-btn pressable">${t("refreshUrl")}</button>
+        </div>
+        <div class="row-gap">
+          <input id="inspSpeedCap" type="number" min="0" class="ios-input ltr-text" style="max-width:160px;" value="${d.SpeedLimitKBps || 0}" placeholder="KB/s (0=∞)" />
+          <button id="inspSpeedBtn" class="secondary-pill-btn pressable">${lang === "fa" ? "اعمال سقف سرعت" : "Set Speed Cap"}</button>
+          <button id="inspHashBtn" class="secondary-pill-btn pressable">${t("computeHash")}</button>
+        </div>
+        <div id="inspHashBox" class="muted-label ltr-text hidden"></div>
+        <div id="inspSegGrid" class="seg-grid"></div>
       `;
-    }).join("");
+      document.getElementById("inspRefreshBtn").onclick = () => {
+        const u = document.getElementById("inspRefreshUrl").value.trim();
+        if (u) sendHost("refresh_address", { id: d.Id, url: u });
+      };
+      document.getElementById("inspSpeedBtn").onclick = () => {
+        const kb = parseInt(document.getElementById("inspSpeedCap").value, 10) || 0;
+        sendHost("set_item_speed_limit", { id: d.Id, kbps: kb });
+      };
+      document.getElementById("inspHashBtn").onclick = async () => {
+        const r = await callHost("compute_checksum", { id: d.Id });
+        if (r && r.sha256) showToast("SHA-256", r.sha256);
+      };
+    }
 
-    document.getElementById("inspectorBody").innerHTML = `
-      <div class="info-pill" style="flex-direction:column;gap:4px;">
-        <div style="display:flex;justify-content:space-between;">
-          <strong>${formatBytes(d.DownloadedBytes)} / ${formatBytes(d.TotalBytes)}</strong>
-          <span>${formatSpeed(d.SpeedBps)}</span>
-        </div>
-        <div class="muted-label ltr-text" style="word-break:break-all;">${escapeHtml(d.Url)}</div>
-      </div>
-      <div class="row-gap">
-        <input id="inspRefreshUrl" type="url" class="ios-input ltr-text" value="${escapeHtml(d.Url)}" />
-        <button id="inspRefreshBtn" class="secondary-pill-btn pressable">${t("refreshUrl")}</button>
-      </div>
-      <div class="row-gap">
-        <input id="inspSpeedCap" type="number" min="0" class="ios-input ltr-text" style="max-width:160px;" value="${d.SpeedLimitKBps || 0}" placeholder="KB/s (0=∞)" />
-        <button id="inspSpeedBtn" class="secondary-pill-btn pressable">${lang === "fa" ? "اعمال سقف سرعت" : "Set Speed Cap"}</button>
-        <button id="inspHashBtn" class="secondary-pill-btn pressable">${t("computeHash")}</button>
-      </div>
-      ${d.Sha256 ? `<div class="muted-label ltr-text">SHA256: ${d.Sha256}</div>` : ""}
-      <div class="seg-grid">${segs}</div>
-    `;
-    document.getElementById("inspRefreshBtn").onclick = () => {
-      const u = document.getElementById("inspRefreshUrl").value.trim();
-      if (u) sendHost("refresh_address", { id: d.Id, url: u });
-    };
-    document.getElementById("inspSpeedBtn").onclick = () => {
-      const kb = parseInt(document.getElementById("inspSpeedCap").value, 10) || 0;
-      sendHost("set_item_speed_limit", { id: d.Id, kbps: kb });
-    };
-    document.getElementById("inspHashBtn").onclick = async () => {
-      const r = await callHost("compute_checksum", { id: d.Id });
-      if (r && r.sha256) showToast("SHA-256", r.sha256);
-    };
+    const bytesEl = document.getElementById("inspBytesStat");
+    const nextBytes = `${formatBytes(d.DownloadedBytes)} / ${formatBytes(d.TotalBytes)}`;
+    if (bytesEl && bytesEl.textContent !== nextBytes) bytesEl.textContent = nextBytes;
+
+    const speedEl = document.getElementById("inspSpeedStat");
+    const nextSpd = d.Status === 2 ? formatSpeed(d.SpeedBps) : (I18N[lang].statusLabels[d.Status] || "");
+    if (speedEl && speedEl.textContent !== nextSpd) speedEl.textContent = nextSpd;
+
+    const urlEl = document.getElementById("inspUrlStat");
+    if (urlEl && urlEl.textContent !== d.Url) urlEl.textContent = d.Url;
+
+    const hashBox = document.getElementById("inspHashBox");
+    if (hashBox) {
+      if (d.Sha256) {
+        const hTxt = `SHA256: ${d.Sha256}`;
+        if (hashBox.textContent !== hTxt) hashBox.textContent = hTxt;
+        hashBox.classList.remove("hidden");
+      } else {
+        hashBox.classList.add("hidden");
+      }
+    }
+
+    const segGrid = document.getElementById("inspSegGrid");
+    if (segGrid) {
+      const segsList = d.Segments || [];
+      if (segGrid.children.length !== segsList.length) {
+        segGrid.innerHTML = segsList.map((s) => {
+          const total = s.EndByte >= s.StartByte ? (s.EndByte - s.StartByte + 1) : 0;
+          const done = Math.max(0, s.CurrentByte - s.StartByte);
+          const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
+          return `
+            <div class="seg-cell">
+              <div class="seg-cell-top"><span class="seg-lbl">#${s.Index + 1} ${I18N[lang].segLabels[s.Status] || ""}</span><span class="seg-pct">${pct.toFixed(0)}%</span></div>
+              <div class="progress-track"><div class="progress-fill ${s.Status === 6 ? "done" : ""}" style="width:${pct.toFixed(1)}%"></div></div>
+              <div class="seg-spd muted-label" style="margin-top:4px;">${formatSpeed(s.SpeedBps)}</div>
+            </div>
+          `;
+        }).join("");
+      } else {
+        for (let i = 0; i < segsList.length; i++) {
+          const s = segsList[i];
+          const cell = segGrid.children[i];
+          const total = s.EndByte >= s.StartByte ? (s.EndByte - s.StartByte + 1) : 0;
+          const done = Math.max(0, s.CurrentByte - s.StartByte);
+          const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
+          const lbl = `#${s.Index + 1} ${I18N[lang].segLabels[s.Status] || ""}`;
+          const lblEl = cell.querySelector(".seg-lbl");
+          if (lblEl && lblEl.textContent !== lbl) lblEl.textContent = lbl;
+          const pctTxt = `${pct.toFixed(0)}%`;
+          const pctEl = cell.querySelector(".seg-pct");
+          if (pctEl && pctEl.textContent !== pctTxt) pctEl.textContent = pctTxt;
+          const fillEl = cell.querySelector(".progress-fill");
+          if (fillEl) {
+            const nextCls = `progress-fill ${s.Status === 6 ? "done" : ""}`;
+            if (fillEl.className !== nextCls) fillEl.className = nextCls;
+            const nextW = `${pct.toFixed(1)}%`;
+            if (fillEl.style.width !== nextW) fillEl.style.width = nextW;
+          }
+          const spdTxt = formatSpeed(s.SpeedBps);
+          const spdEl = cell.querySelector(".seg-spd");
+          if (spdEl && spdEl.textContent !== spdTxt) spdEl.textContent = spdTxt;
+        }
+      }
+    }
   }
 
   function updateNdFolderForCategory() {
@@ -1039,18 +1166,114 @@
     document.getElementById("ndStartBtn").onclick = () => submitNd(true);
     document.getElementById("ndAddPausedBtn").onclick = () => submitNd(false);
 
-    // Batch
-    document.getElementById("batchParseBtn").onclick = () => {
+    // Batch / Bulk Links
+    const extractBatchFileName = (u) => {
+      try {
+        const parsed = new URL(u);
+        const seg = decodeURIComponent((parsed.pathname || "").split("/").filter(Boolean).pop() || "");
+        return seg || parsed.hostname;
+      } catch {
+        return u.split("/").pop() || "file";
+      }
+    };
+    const renderBatchPreview = () => {
       const urls = expandBatchInput(document.getElementById("batchInput").value);
-      document.getElementById("batchCountLabel").textContent = `${urls.length} links`;
-      document.getElementById("batchPreviewList").innerHTML = urls.map((u) =>
-        `<label class="batch-row"><input type="checkbox" checked value="${escapeHtml(u)}" /><span>${escapeHtml(u)}</span></label>`
-      ).join("");
+      const list = document.getElementById("batchPreviewList");
+      const prevChecked = new Map();
+      list.querySelectorAll("input[type='checkbox']").forEach((cb) => prevChecked.set(cb.value, cb.checked));
+      const keepUnchecked = document.getElementById("batchIncludeUnchecked").checked;
+      const autoRest = document.getElementById("batchAutoResumeRest").checked;
+
+      list.innerHTML = urls.map((u) => {
+        const isChecked = prevChecked.has(u) ? prevChecked.get(u) : true;
+        const fname = extractBatchFileName(u);
+        const tagText = isChecked
+          ? (batchMode === "paused" ? (lang === "fa" ? "متوقف" : "Paused") : batchMode === "sequential" ? (lang === "fa" ? "صف یکی‌یکی" : "1-by-1") : (lang === "fa" ? "هم‌زمان" : "Parallel"))
+          : (keepUnchecked ? (autoRest ? (lang === "fa" ? "شروع بعدی" : "Next") : (lang === "fa" ? "متوقف" : "Paused")) : (lang === "fa" ? "نادیده" : "Skip"));
+        return `
+          <label class="batch-row">
+            <div class="batch-row-main">
+              <input type="checkbox" ${isChecked ? "checked" : ""} value="${escapeHtml(u)}" />
+              <div class="batch-row-info">
+                <span class="batch-row-name">${escapeHtml(fname)}</span>
+                <span class="batch-row-url">${escapeHtml(u)}</span>
+              </div>
+            </div>
+            <span class="batch-row-tag ${isChecked && batchMode !== "paused" ? "" : "paused"}">${tagText}</span>
+          </label>
+        `;
+      }).join("");
+
+      const checkedCount = Array.from(list.querySelectorAll("input[type='checkbox']:checked")).length;
+      document.getElementById("batchCountLabel").textContent = lang === "fa"
+        ? `${checkedCount} از ${urls.length} فایل انتخاب شده`
+        : `${checkedCount} / ${urls.length} selected`;
+    };
+    const refreshBatchTags = () => {
+      const list = document.getElementById("batchPreviewList");
+      const keepUnchecked = document.getElementById("batchIncludeUnchecked").checked;
+      const autoRest = document.getElementById("batchAutoResumeRest").checked;
+      let checkedCount = 0;
+      const rows = list.querySelectorAll(".batch-row");
+      rows.forEach((row) => {
+        const cb = row.querySelector("input[type='checkbox']");
+        const tag = row.querySelector(".batch-row-tag");
+        if (!cb || !tag) return;
+        const isChecked = cb.checked;
+        if (isChecked) checkedCount++;
+        tag.textContent = isChecked
+          ? (batchMode === "paused" ? (lang === "fa" ? "متوقف" : "Paused") : batchMode === "sequential" ? (lang === "fa" ? "صف یکی‌یکی" : "1-by-1") : (lang === "fa" ? "هم‌زمان" : "Parallel"))
+          : (keepUnchecked ? (autoRest ? (lang === "fa" ? "شروع بعدی" : "Next") : (lang === "fa" ? "متوقف" : "Paused")) : (lang === "fa" ? "نادیده" : "Skip"));
+        tag.classList.toggle("paused", !isChecked || batchMode === "paused");
+      });
+      document.getElementById("batchCountLabel").textContent = lang === "fa"
+        ? `${checkedCount} از ${rows.length} فایل انتخاب شده`
+        : `${checkedCount} / ${rows.length} selected`;
+    };
+
+    document.getElementById("batchPreviewList").addEventListener("change", refreshBatchTags);
+    document.getElementById("batchIncludeUnchecked").addEventListener("change", refreshBatchTags);
+    document.getElementById("batchAutoResumeRest").addEventListener("change", refreshBatchTags);
+    document.querySelectorAll(".batch-mode-pill").forEach((b) => {
+      b.onclick = () => {
+        batchMode = b.getAttribute("data-bmode") || "sequential";
+        document.querySelectorAll(".batch-mode-pill").forEach((x) => x.classList.toggle("active", x === b));
+        refreshBatchTags();
+      };
+    });
+    const batchInputEl = document.getElementById("batchInput");
+    batchInputEl.addEventListener("input", renderBatchPreview);
+    batchInputEl.addEventListener("paste", () => setTimeout(renderBatchPreview, 20));
+    document.getElementById("batchParseBtn").onclick = renderBatchPreview;
+    document.getElementById("batchPasteBtn").onclick = async () => {
+      const r = await callHost("get_clipboard_url");
+      if (r && r.raw) {
+        batchInputEl.value = r.raw;
+        renderBatchPreview();
+      }
+    };
+    document.getElementById("batchSelectAllBtn").onclick = () => {
+      document.querySelectorAll("#batchPreviewList input[type='checkbox']").forEach((cb) => { cb.checked = true; });
+      refreshBatchTags();
+    };
+    document.getElementById("batchUnselectAllBtn").onclick = () => {
+      document.querySelectorAll("#batchPreviewList input[type='checkbox']").forEach((cb) => { cb.checked = false; });
+      refreshBatchTags();
     };
     document.getElementById("batchStartBtn").onclick = async () => {
-      const urls = Array.from(document.querySelectorAll("#batchPreviewList input:checked")).map((i) => i.value);
-      if (!urls.length) return;
-      await callHost("batch_add", { urls, startNow: true });
+      const allCbs = Array.from(document.querySelectorAll("#batchPreviewList input[type='checkbox']"));
+      const urls = allCbs.filter((i) => i.checked).map((i) => i.value);
+      const keepUnchecked = document.getElementById("batchIncludeUnchecked").checked;
+      const pausedUrls = keepUnchecked ? allCbs.filter((i) => !i.checked).map((i) => i.value) : [];
+      if (!urls.length && !pausedUrls.length) return;
+      const autoResumePausedAfter = document.getElementById("batchAutoResumeRest").checked;
+      await callHost("batch_add", {
+        urls,
+        pausedUrls,
+        mode: batchMode,
+        autoResumePausedAfter,
+        startNow: batchMode !== "paused"
+      });
       closeSheet("batchSheet");
     };
 

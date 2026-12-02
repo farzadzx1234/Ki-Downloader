@@ -113,6 +113,8 @@ namespace KiDownloader
         public int MaxConnections { get; set; }
         public int SpeedLimitKBps { get; set; }
         public bool IranResilientMode { get; set; }
+        public bool SequentialOnly { get; set; }
+        public bool AutoResumeWhenIdle { get; set; }
         public DownloadStatus Status { get; set; }
         public string StatusDetail { get; set; }
         public string ErrorMessage { get; set; }

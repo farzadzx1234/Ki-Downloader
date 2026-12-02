@@ -19,19 +19,18 @@ jobs:
         run: |
           ./build-installer.ps1
 
-      - name: Publish GitHub Release v1.0.11
+      - name: Publish GitHub Release v1.0.13
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.11
-          name: Ki-Downloader v1.0.11
+          tag_name: v1.0.13
+          name: Ki-Downloader v1.0.13
           body: |
-            ### Ki-Downloader v1.0.11
+            ### Ki-Downloader v1.0.13
 
             **Fixes & Improvements:**
-            - Fixed UI click drops and card flickering across download list & Inspector info sheet by diffing DOM children and updating stats in-place instead of rebuilding DOM every 400ms
-            - Fixed Inspector Pause/Resume button status check for Queued/Probing/Merging states
-            - Hardened Pause/Resume cancellation with run generation guards (`_itemRunGen`), request-first abort order, and `Task.WhenAny` socket read cancellation for zero post-pause traffic
-            - Reduced redundant state pushes in `MainWindow` when idle/unchanged
+            - Replaced default Chromium/Windows scrollbar with sleek theme-adaptive Apple Liquid Glass scrollbars (`::-webkit-scrollbar`)
+            - Redesigned Bulk Links sheet with segmented pill mode selector, working iOS toggle switches (`ios-slider`), fixed textarea height, and clean preview list
+            - Enforced `YekanBakh` / `Google Sans` font inheritance across all buttons, inputs, textareas, and mode pills
 
             **Install (PowerShell):**
             ```powershell

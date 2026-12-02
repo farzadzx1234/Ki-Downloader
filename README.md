@@ -11,6 +11,21 @@
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><strong>Dark Mode</strong></td>
+    <td align="center"><strong>Light Mode</strong></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/dark-mode.png" alt="Ki-Downloader Dark Mode" /></td>
+    <td><img src="assets/screenshots/light-mode.png" alt="Ki-Downloader Light Mode" /></td>
+  </tr>
+</table>
+
+---
+
 ## Installation
 
 ### Option 1: One-Line PowerShell Install (Recommended — No SmartScreen Prompt)

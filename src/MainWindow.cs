@@ -546,9 +546,13 @@ namespace KiDownloader
                     case "batch_add":
                         {
                             var urlsObj = data != null && data.ContainsKey("urls") ? data["urls"] as System.Collections.ArrayList : null;
+                            var pausedObj = data != null && data.ContainsKey("pausedUrls") ? data["pausedUrls"] as System.Collections.ArrayList : null;
                             string folder = GetStr(data, "folder");
                             int conns = GetInt(data, "connections", _engine.Settings.DefaultConnections);
-                            bool startNow = GetBool(data, "startNow", true);
+                            string mode = GetStr(data, "mode");
+                            bool startNow = mode != "paused" && GetBool(data, "startNow", true);
+                            bool sequential = mode == "sequential";
+                            bool autoResumePausedAfter = GetBool(data, "autoResumePausedAfter", false);
                             bool iranMode = GetBool(data, "iranResilient", _engine.Settings.IranResilientModeDefault);
                             int count = 0;
                             if (urlsObj != null)
@@ -558,7 +562,19 @@ namespace KiDownloader
                                     string u = Convert.ToString(uObj);
                                     if (!string.IsNullOrWhiteSpace(u))
                                     {
-                                        _engine.AddDownload(u.Trim(), null, folder, conns, startNow, iranMode, null, null, null, null);
+                                        _engine.AddDownload(u.Trim(), null, folder, conns, startNow, iranMode, null, null, null, null, sequential, false);
+                                        count++;
+                                    }
+                                }
+                            }
+                            if (pausedObj != null)
+                            {
+                                foreach (object uObj in pausedObj)
+                                {
+                                    string u = Convert.ToString(uObj);
+                                    if (!string.IsNullOrWhiteSpace(u))
+                                    {
+                                        _engine.AddDownload(u.Trim(), null, folder, conns, false, iranMode, null, null, null, null, sequential, autoResumePausedAfter);
                                         count++;
                                     }
                                 }

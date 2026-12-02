@@ -19,18 +19,18 @@ jobs:
         run: |
           ./build-installer.ps1
 
-      - name: Publish GitHub Release v1.0.13
+      - name: Publish GitHub Release v1.0.14
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.13
-          name: Ki-Downloader v1.0.13
+          tag_name: v1.0.14
+          name: Ki-Downloader v1.0.14
           body: |
-            ### Ki-Downloader v1.0.13
+            ### Ki-Downloader v1.0.14
 
-            **Fixes & Improvements:**
-            - Replaced default Chromium/Windows scrollbar with sleek theme-adaptive Apple Liquid Glass scrollbars (`::-webkit-scrollbar`)
-            - Redesigned Bulk Links sheet with segmented pill mode selector, working iOS toggle switches (`ios-slider`), fixed textarea height, and clean preview list
-            - Enforced `YekanBakh` / `Google Sans` font inheritance across all buttons, inputs, textareas, and mode pills
+            **New Features & Improvements:**
+            - Redesigned Browser Extension (`v1.1.0`) with Apple Liquid Glass UI, Light/Dark auto-theme, and iOS switches
+            - Added automatic **Media Play Notification** floating pill in the browser extension when video/audio plays on any webpage
+            - Added direct download support for **YouTube**, **Instagram**, **SoundCloud**, and **Spotify** links (with proxy pass-through and auto `yt-dlp` setup)
 
             **Install (PowerShell):**
             ```powershell

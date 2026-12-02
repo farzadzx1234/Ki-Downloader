@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>A modern, fast, multi-stream Windows download manager inspired by Apple Liquid Glass &amp; IDM.</strong><br/>
-  مدیریت دانلود سریع و چنداستریمی ویندوز با طراحی Liquid Glass، فونت یکان‌بخ و گوگل‌سنس
+  مدیریت دانلود سریع و چنداستریمی ویندوز با طراحی Liquid Glass
 </p>
 
 ---
@@ -53,7 +53,9 @@ This downloads the latest package, unblocks files automatically, installs to `%L
 
 - **Parallel Multi-Stream Engine (Up to 32 Sections):** Splits files into concurrent byte-range segments with dynamic work-stealing and automatic stall watchdog so slow connections never stall at 99%.
 - **Resilient Disconnect & Pause/Resume:** Preserves exact byte offsets across every section (`.kidown`) when your connection drops, VPN reconnects, or the app closes — resume right where you left off.
-- **Liquid Glass UI & Spring Motion:** Custom frameless Apple-style window controls, Light & Dark modes (plus Auto system sync), smooth spring-animated floating pill dock, and full **Persian (RTL) / English (LTR)** support (`YekanBakh` + `Google Sans`).
+- **Liquid Glass UI & Spring Motion:** Custom frameless Apple-style window controls, Light & Dark modes (plus Auto system sync), smooth spring-animated floating pill dock, and full **Persian (RTL) / English (LTR)** support.
+- **YouTube, Instagram, SoundCloud & Spotify Support:** Paste or send links from YouTube, Instagram (Reels/Posts), SoundCloud, or Spotify directly — Ki-Downloader automatically extracts media metadata and downloads with your configured proxy.
+- **Liquid Glass Browser Extension:** Intercepts downloads, detects playing video/audio on pages with an interactive floating download prompt, and sends links with one click.
 - **IDM-Style `Ctrl+V` Quick Capture:** Press `Ctrl+V` anywhere in the window (or copy a downloadable link) to probe file name, MIME/category, exact size, and resume support before starting.
 - **Proxy Profile Manager & DoH:** Save and switch between **SOCKS5** (e.g. v2rayN/Nekoray), **HTTP/HTTPS** (Clash), System Proxy, or Direct, with built-in latency/exit-IP testing and optional **DNS-over-HTTPS (DoH)**.
 - **Speed Limiter & Night Scheduler:** Cap global or per-download bandwidth (`KB/s`) and schedule automatic night downloads with Sleep/Shutdown post-actions.

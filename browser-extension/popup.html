@@ -2,53 +2,243 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <style>
+    :root {
+      --bg: #050608;
+      --bg-glow: radial-gradient(circle at 18% -10%, rgba(10, 132, 255, 0.24), transparent 55%),
+                 radial-gradient(circle at 90% 110%, rgba(48, 209, 88, 0.12), transparent 50%);
+      --glass: rgba(24, 24, 30, 0.72);
+      --glass-strong: rgba(34, 34, 42, 0.84);
+      --edge: rgba(255, 255, 255, 0.11);
+      --edge-hi: rgba(255, 255, 255, 0.22);
+      --text: #ffffff;
+      --muted: rgba(255, 255, 255, 0.58);
+      --accent: #0a84ff;
+      --green: #30d158;
+      --red: #ff453a;
+      --switch-off: rgba(255, 255, 255, 0.16);
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f2f5fa;
+        --bg-glow: radial-gradient(circle at 15% -10%, rgba(10, 132, 255, 0.18), transparent 55%),
+                   radial-gradient(circle at 90% 110%, rgba(48, 209, 88, 0.10), transparent 50%);
+        --glass: rgba(255, 255, 255, 0.78);
+        --glass-strong: rgba(255, 255, 255, 0.94);
+        --edge: rgba(15, 23, 42, 0.08);
+        --edge-hi: rgba(255, 255, 255, 0.95);
+        --text: #0f172a;
+        --muted: #64748b;
+        --switch-off: rgba(15, 23, 42, 0.15);
+        --shadow: 0 10px 28px rgba(15, 23, 42, 0.09);
+      }
+    }
+
     * { box-sizing: border-box; }
+
     body {
-      width: 290px;
+      width: 332px;
       margin: 0;
-      padding: 16px;
-      background: #0a0c10;
-      color: #ffffff;
-      font-family: -apple-system, BlinkMacSystemFont, "Google Sans", "Segoe UI", sans-serif;
+      padding: 14px;
+      background: var(--bg);
+      background-image: var(--bg-glow);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
-    .head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-    .head img { width: 30px; height: 30px; border-radius: 8px; }
-    .title { font-size: 14.5px; font-weight: 600; }
-    .status {
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 18px;
+      background: var(--glass);
+      border: 1px solid var(--edge);
+      box-shadow: var(--shadow), inset 0 1px 0 var(--edge-hi);
+      backdrop-filter: blur(22px) saturate(180%);
+      margin-bottom: 10px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img {
+      width: 32px; height: 32px; border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(10, 132, 255, 0.28);
+    }
+    .brand-name { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+    .brand-sub { font-size: 11px; color: var(--muted); font-weight: 500; }
+
+    .status-pill {
       display: inline-flex; align-items: center; gap: 6px;
-      padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
-      background: rgba(48, 209, 88, 0.14); color: #30d158; margin-bottom: 12px;
+      padding: 5px 10px; border-radius: 999px;
+      font-size: 11px; font-weight: 600;
+      background: rgba(48, 209, 88, 0.14); color: var(--green);
+      border: 1px solid rgba(48, 209, 88, 0.25);
+      white-space: nowrap;
     }
-    .status.off { background: rgba(255, 69, 58, 0.14); color: #ff453a; }
-    .row {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 10px 12px; border-radius: 12px; background: #161922; border: 1px solid #262a36;
-      margin-bottom: 10px; font-size: 12.5px;
+    .status-pill .dot {
+      width: 6px; height: 6px; border-radius: 999px; background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+    .status-pill.off {
+      background: rgba(255, 69, 58, 0.14); color: var(--red);
+      border-color: rgba(255, 69, 58, 0.25);
+    }
+
+    .card {
+      border-radius: 18px;
+      background: var(--glass);
+      border: 1px solid var(--edge);
+      box-shadow: var(--shadow), inset 0 1px 0 var(--edge-hi);
+      backdrop-filter: blur(22px) saturate(180%);
+      padding: 6px;
+      margin-bottom: 10px;
+    }
+
+    .media-hero {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(10, 132, 255, 0.16), rgba(48, 209, 88, 0.08));
+      border: 1px solid rgba(10, 132, 255, 0.28);
+      box-shadow: var(--shadow), inset 0 1px 0 var(--edge-hi);
+      margin-bottom: 10px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .media-hero.show { display: flex; }
+    .media-hero-info { min-width: 0; flex: 1; }
+    .media-badge {
+      display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.04em; color: var(--accent); margin-bottom: 2px;
+    }
+    .media-title {
+      font-size: 12.5px; font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .hero-btn {
+      border: none; border-radius: 999px; padding: 7px 13px;
+      background: var(--accent); color: #fff;
+      font-size: 11.5px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(10, 132, 255, 0.35), inset 0 1px 0 rgba(255,255,255,0.3);
+      transition: transform 0.14s ease, filter 0.14s ease;
+    }
+    .hero-btn:hover { filter: brightness(1.08); }
+    .hero-btn:active { transform: scale(0.95); }
+
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 9px 10px; border-radius: 12px; cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .toggle-row:hover { background: rgba(128, 128, 128, 0.08); }
+    .toggle-label { font-size: 12.5px; font-weight: 600; }
+    .toggle-desc { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+    .ios-switch {
+      position: relative; width: 40px; height: 24px; flex-shrink: 0;
+    }
+    .ios-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .ios-slider {
+      position: absolute; inset: 0; border-radius: 999px;
+      background: var(--switch-off);
+      transition: background 0.2s ease;
+    }
+    .ios-slider::before {
+      content: ""; position: absolute; left: 3px; top: 3px;
+      width: 18px; height: 18px; border-radius: 50%;
+      background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.28);
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .ios-switch input:checked + .ios-slider { background: var(--green); }
+    .ios-switch input:checked + .ios-slider::before { transform: translateX(16px); }
+
+    .actions {
+      display: grid; grid-template-columns: 1fr auto; gap: 8px;
     }
     .btn {
-      width: 100%; padding: 9px 12px; border-radius: 999px; border: none;
-      background: #0a84ff; color: #fff; font-size: 12.5px; font-weight: 600;
-      cursor: pointer; margin-top: 6px;
+      border: none; border-radius: 999px; padding: 10px 14px;
+      font-family: inherit; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: transform 0.14s ease, filter 0.14s ease;
     }
-    .btn.sec { background: #1c1f29; border: 1px solid #2c303e; }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary {
+      background: var(--accent); color: #fff;
+      box-shadow: 0 6px 18px rgba(10, 132, 255, 0.34), inset 0 1px 0 rgba(255,255,255,0.3);
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-glass {
+      background: var(--glass-strong); color: var(--text);
+      border: 1px solid var(--edge);
+      box-shadow: inset 0 1px 0 var(--edge-hi);
+    }
+    .btn-glass:hover { filter: brightness(1.06); }
+
+    .feedback {
+      margin-top: 8px; text-align: center; font-size: 11.5px; font-weight: 500;
+      color: var(--muted); min-height: 16px;
+    }
   </style>
 </head>
 <body>
-  <div class="head">
-    <img src="icons/icon48.png" alt="Ki-Downloader" />
-    <div>
-      <div class="title">Ki-Downloader</div>
-      <div style="font-size:11px;color:#8e8e93;">Browser Companion</div>
+  <div class="header">
+    <div class="brand">
+      <img src="icons/icon48.png" alt="Ki-Downloader" />
+      <div>
+        <div class="brand-name">Ki-Downloader</div>
+        <div class="brand-sub" id="verText">Companion</div>
+      </div>
     </div>
+    <div id="status" class="status-pill off"><span class="dot"></span><span id="statusText">Checking</span></div>
   </div>
-  <div id="status" class="status off">Checking...</div>
-  <label class="row">
-    <span>Auto-intercept downloads</span>
-    <input id="autoToggle" type="checkbox" />
-  </label>
-  <button id="grabBtn" class="btn">Grab Downloadable Links on Page</button>
-  <button id="openBtn" class="btn sec">Open Ki-Downloader</button>
+
+  <div id="mediaHero" class="media-hero">
+    <div class="media-hero-info">
+      <div id="mediaBadge" class="media-badge">MEDIA DETECTED</div>
+      <div id="mediaTitle" class="media-title">Video / Audio</div>
+    </div>
+    <button id="downloadMediaBtn" class="hero-btn">Download</button>
+  </div>
+
+  <div class="card">
+    <label class="toggle-row">
+      <div>
+        <div class="toggle-label">Auto-intercept downloads</div>
+        <div class="toggle-desc">Send browser file downloads to Ki-Downloader</div>
+      </div>
+      <span class="ios-switch">
+        <input id="autoToggle" type="checkbox" />
+        <span class="ios-slider"></span>
+      </span>
+    </label>
+
+    <label class="toggle-row">
+      <div>
+        <div class="toggle-label">Media play notification</div>
+        <div class="toggle-desc">Show floating button when video/audio plays</div>
+      </div>
+      <span class="ios-switch">
+        <input id="toastToggle" type="checkbox" />
+        <span class="ios-slider"></span>
+      </span>
+    </label>
+  </div>
+
+  <div class="actions">
+    <button id="grabBtn" class="btn btn-primary">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 19h14"/></svg>
+      Grab Page Links
+    </button>
+    <button id="openBtn" class="btn btn-glass">Open App</button>
+  </div>
+  <div id="feedback" class="feedback">YouTube • Instagram • SoundCloud • Spotify ready</div>
+
   <script src="popup.js"></script>
 </body>
 </html>

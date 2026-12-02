@@ -48,6 +48,7 @@ $srcFiles = @(
     "$root\src\Models.cs",
     "$root\src\AppIcons.cs",
     "$root\src\NetworkHelper.cs",
+    "$root\src\MediaPlatformHelper.cs",
     "$root\src\DownloadEngine.cs",
     "$root\src\IpcServer.cs",
     "$root\src\TrayPopupForm.cs",

@@ -14,7 +14,7 @@ namespace KiDownloader
 {
     public class DownloadEngine : IDisposable
     {
-        public const string AppVersion = "1.0.13";
+        public const string AppVersion = "1.0.14";
         private readonly string _dataDir;
         private readonly string _statePath;
         private readonly object _stateLock = new object();
@@ -173,6 +173,11 @@ namespace KiDownloader
                 {
                     res.Error = "Invalid HTTP/HTTPS URL.";
                     return res;
+                }
+
+                if (MediaPlatformHelper.IsMediaPlatformUrl(url))
+                {
+                    return await MediaPlatformHelper.ProbeMediaAsync(url, Settings, ct).ConfigureAwait(false);
                 }
 
                 // Attempt 1: HEAD
@@ -976,6 +981,54 @@ namespace KiDownloader
                 }
 
                 if (!IsRunActive(item.Id, runGen, ct)) return;
+
+                if (MediaPlatformHelper.IsMediaPlatformUrl(GetActiveUrl(item)))
+                {
+                    if (item.TotalBytes <= 0 || string.IsNullOrEmpty(item.FileName) || item.FileName == "download")
+                    {
+                        ProbeResult mediaProbe = await MediaPlatformHelper.ProbeMediaAsync(GetActiveUrl(item), Settings, ct).ConfigureAwait(false);
+                        if (!IsRunActive(item.Id, runGen, ct)) return;
+                        if (mediaProbe.Success)
+                        {
+                            lock (_stateLock)
+                            {
+                                item.TotalBytes = mediaProbe.TotalBytes;
+                                item.MimeType = mediaProbe.MimeType;
+                                if (!string.IsNullOrEmpty(mediaProbe.FileName) && item.DownloadedBytes == 0)
+                                {
+                                    item.Category = CategorizeFile(mediaProbe.FileName, mediaProbe.MimeType);
+                                    item.SaveFolder = ResolveSaveFolder(item.Category, null);
+                                    item.FinalFilePath = GetUniqueFilePath(item.SaveFolder, mediaProbe.FileName);
+                                    item.FileName = Path.GetFileName(item.FinalFilePath);
+                                    item.TempFilePath = item.FinalFilePath + ".part";
+                                }
+                            }
+                        }
+                    }
+
+                    lock (_stateLock)
+                    {
+                        if (!IsRunActive(item.Id, runGen, ct)) return;
+                        item.Status = DownloadStatus.Downloading;
+                        item.StatusDetail = MediaPlatformHelper.DetectPlatform(GetActiveUrl(item)).ToString();
+                    }
+                    MarkDirtyAndNotify();
+
+                    bool ok = await MediaPlatformHelper.DownloadMediaAsync(
+                        item,
+                        Settings,
+                        ct,
+                        delegate (string err) { FailItem(item, err); },
+                        delegate { SaveState(); }
+                    ).ConfigureAwait(false);
+
+                    if (ok)
+                    {
+                        MarkDirtyAndNotify();
+                        TryStartNextQueued();
+                    }
+                    return;
+                }
 
                 // Probe only if we don't already have segments & size from a prior paused run
                 if (item.Segments.Count == 0 || item.TotalBytes <= 0)

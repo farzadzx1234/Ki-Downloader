@@ -39,6 +39,7 @@ try {
         (Join-Path $root "src\Models.cs"),
         (Join-Path $root "src\AppIcons.cs"),
         (Join-Path $root "src\NetworkHelper.cs"),
+        (Join-Path $root "src\MediaPlatformHelper.cs"),
         (Join-Path $root "src\DownloadEngine.cs"),
         (Join-Path $root "src\IpcServer.cs"),
         (Join-Path $root "src\TrayPopupForm.cs"),

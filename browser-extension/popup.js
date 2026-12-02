@@ -83,15 +83,19 @@ document.getElementById("grabBtn").onclick = async () => {
     target: { tabId: tab.id },
     func: () => {
       const exts = /\.(zip|rar|7z|tar|gz|iso|exe|msi|apk|mp4|mkv|webm|mp3|flac|m4a|pdf)(\?.*)?$/i;
+      const plat = /(youtube\.com\/(watch|shorts)|youtu\.be\/|instagram\.com\/(reel|reels|p|tv)\/|soundcloud\.com\/[^/]+\/[^/]+|open\.spotify\.com\/(track|album|playlist)\/)/i;
       const set = new Set();
+      if (plat.test(location.href)) set.add(location.href);
       document.querySelectorAll("a[href], video source[src], audio source[src], video[src], audio[src]").forEach((el) => {
         const u = el.href || el.src;
-        if (u && u.startsWith("http") && !u.startsWith("blob:") && exts.test(u)) set.add(u);
+        if (!u || !u.startsWith("http") || u.startsWith("blob:")) return;
+        if (exts.test(u) || plat.test(u)) set.add(u);
       });
       return Array.from(set);
     }
   });
   const links = (results && results[0] && results[0].result) || [];
+  if (!links.length && detectedMediaUrl) links.push(detectedMediaUrl);
   let sent = 0;
   for (const url of links.slice(0, 25)) {
     try {
